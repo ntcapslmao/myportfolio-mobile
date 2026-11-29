@@ -1,5 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:myportfolio_mobile/models/education.dart';
+import 'package:myportfolio_mobile/services/api_client.dart';
+import 'package:myportfolio_mobile/services/auth_state.dart';
+import 'package:myportfolio_mobile/widgets/auth_guard.dart';
 import 'package:myportfolio_mobile/widgets/left_drawer.dart';
+import 'package:provider/provider.dart';
 
 /// Halaman formulir untuk menambahkan riwayat edukasi portofolio.
 class EducationFormPage extends StatefulWidget {
@@ -20,6 +25,7 @@ class _EducationFormPageState extends State<EducationFormPage> {
 
   DateTime? _startedAt;
   DateTime? _endedAt;
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -84,51 +90,101 @@ class _EducationFormPageState extends State<EducationFormPage> {
     });
   }
 
-  void _submitForm() {
+  Future<void> _submitForm() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final institution = _institutionController.text.trim();
-    final degree = _degreeController.text.trim();
-    final description = _descriptionController.text.trim();
-    final startedAtText = _formatDate(_startedAt!);
-    final endedAtText = _endedAt != null
-        ? _formatDate(_endedAt!)
-        : 'Masih berlangsung (Present)';
+    final ok = await ensureLoggedIn(context);
+    if (!ok || !mounted) return;
 
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Edukasi berhasil ditambahkan!'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Institusi: $institution'),
-                const SizedBox(height: 4),
-                Text('Gelar/Jurusan: $degree'),
-                const SizedBox(height: 4),
-                Text('Deskripsi: ${description.isEmpty ? '-' : description}'),
-                const SizedBox(height: 4),
-                Text('Tanggal Mulai: $startedAtText'),
-                const SizedBox(height: 4),
-                Text('Tanggal Selesai: $endedAtText'),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-                _resetForm();
-              },
-              child: const Text('OK'),
-            ),
-          ],
-        );
-      },
+    final token = context.read<AuthState>().token;
+    if (token == null) return;
+
+    final newEducation = Education(
+      institution: _institutionController.text.trim(),
+      degree: _degreeController.text.trim(),
+      description: _descriptionController.text.trim(),
+      startedAt: _formatDate(_startedAt!),
+      endedAt: _endedAt != null ? _formatDate(_endedAt!) : null,
     );
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      final created = await context.read<ApiClient>().createEducation(
+        newEducation,
+        token: token,
+      );
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (context) {
+          return AlertDialog(
+            title: const Text('Edukasi berhasil ditambahkan!'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Institusi: ${created.institution}'),
+                  const SizedBox(height: 4),
+                  Text('Gelar/Jurusan: ${created.degree}'),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Deskripsi: ${created.description.isEmpty ? '-' : created.description}',
+                  ),
+                  const SizedBox(height: 4),
+                  Text('Tanggal Mulai: ${created.startedAt}'),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Tanggal Selesai: ${created.endedAt ?? 'Masih berlangsung (Present)'}',
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  _resetForm();
+                },
+                child: const Text('OK'),
+              ),
+            ],
+          );
+        },
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401) {
+        await context.read<AuthState>().logout();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Sesi berakhir. Silakan login kembali.'),
+            ),
+          );
+        await ensureLoggedIn(context);
+      } else {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Gagal menambahkan edukasi (${e.statusCode})'),
+            ),
+          );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
   }
 
   InputDecoration _inputDecoration({
@@ -269,8 +325,17 @@ class _EducationFormPageState extends State<EducationFormPage> {
                       vertical: 14.0,
                     ),
                   ),
-                  onPressed: _submitForm,
-                  child: const Text('Simpan'),
+                  onPressed: _isSubmitting ? null : _submitForm,
+                  child: _isSubmitting
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Simpan'),
                 ),
               ),
             ],
