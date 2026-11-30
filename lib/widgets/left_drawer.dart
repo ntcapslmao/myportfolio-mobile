@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:myportfolio_mobile/screens/creative_project_form.dart';
+import 'package:myportfolio_mobile/screens/creative_project_list_screen.dart';
 import 'package:myportfolio_mobile/screens/education_form.dart';
 import 'package:myportfolio_mobile/screens/education_list_screen.dart';
 import 'package:myportfolio_mobile/screens/experience_form.dart';
@@ -136,8 +137,22 @@ class LeftDrawer extends StatelessWidget {
           ),
           ListTile(
             leading: const Icon(Icons.photo_library_outlined),
-            title: const Text('Add Creative Project'),
+            title: const Text('Creative Projects'),
             onTap: () {
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const CreativeProjectListScreen(),
+                ),
+              );
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.add_circle_outline),
+            title: const Text('Add Creative Project'),
+            onTap: () async {
+              final ok = await ensureLoggedIn(context);
+              if (!ok || !context.mounted) return;
               Navigator.pushReplacement(
                 context,
                 MaterialPageRoute(

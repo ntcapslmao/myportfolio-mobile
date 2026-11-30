@@ -1,5 +1,11 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:myportfolio_mobile/models/creative_project.dart';
+import 'package:myportfolio_mobile/models/portfolio_item.dart';
+import 'package:myportfolio_mobile/services/api_client.dart';
+import 'package:myportfolio_mobile/services/auth_state.dart';
+import 'package:myportfolio_mobile/widgets/auth_guard.dart';
 import 'package:myportfolio_mobile/widgets/left_drawer.dart';
+import 'package:provider/provider.dart';
 
 /// Menyimpan controller untuk setiap item media (PortfolioItem) dalam form.
 class _PortfolioItemControllers {
@@ -37,6 +43,7 @@ class _CreativeProjectFormPageState extends State<CreativeProjectFormPage> {
 
   DateTime? _startedAt;
   DateTime? _endedAt;
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -66,7 +73,9 @@ class _CreativeProjectFormPageState extends State<CreativeProjectFormPage> {
   }
 
   bool _isValidImagePathOrUrl(String value) {
-    return value.startsWith('/static/') || _isValidHttpUrl(value);
+    return value.startsWith('/static/') ||
+        value.startsWith('/media/') ||
+        _isValidHttpUrl(value);
   }
 
   Future<void> _pickDate({required bool isStartDate}) async {
@@ -132,83 +141,153 @@ class _CreativeProjectFormPageState extends State<CreativeProjectFormPage> {
     });
   }
 
-  void _submitForm() {
+  Future<void> _submitForm() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final title = _titleController.text.trim();
-    final description = _descriptionController.text.trim();
-    final startedAtText = _formatDate(_startedAt!);
-    final endedAtText = _endedAt != null
-        ? _formatDate(_endedAt!)
-        : 'Masih berlangsung (Present)';
+    final ok = await ensureLoggedIn(context);
+    if (!ok || !mounted) return;
 
-    final itemSummaries = _portfolioItems.asMap().entries.map((entry) {
-      final idx = entry.key + 1;
-      final item = entry.value;
-      final itemTitle = item.title.text.trim();
+    final token = context.read<AuthState>().token;
+    if (token == null) return;
+
+    final newProject = CreativeProject(
+      title: _titleController.text.trim(),
+      description: _descriptionController.text.trim(),
+      startedAt: _formatDate(_startedAt!),
+      endedAt: _endedAt != null ? _formatDate(_endedAt!) : null,
+    );
+
+    final pendingItems = _portfolioItems.map((item) {
       final imageUrl = item.imageUrl.text.trim();
       final videoUrl = item.videoEmbedUrl.text.trim();
-      return (
-        index: idx,
-        title: itemTitle,
-        imageUrl: imageUrl.isEmpty ? '-' : imageUrl,
-        videoUrl: videoUrl.isEmpty ? '-' : videoUrl,
+      return PortfolioItem(
+        title: item.title.text.trim(),
+        imageUrl: imageUrl.isEmpty ? null : imageUrl,
+        videoEmbedUrl: videoUrl.isEmpty ? null : videoUrl,
       );
     }).toList();
 
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Creative project berhasil ditambahkan!'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Nama Karya/Acara: $title'),
-                const SizedBox(height: 4),
-                Text('Deskripsi: $description'),
-                const SizedBox(height: 4),
-                Text('Tanggal Mulai: $startedAtText'),
-                const SizedBox(height: 4),
-                Text('Tanggal Selesai: $endedAtText'),
-                const SizedBox(height: 8),
-                Text(
-                  'Item Media (${itemSummaries.length}):',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                if (itemSummaries.isEmpty)
-                  const Text('- Tidak ada item media')
-                else
-                  ...itemSummaries.map(
-                    (summary) => Padding(
-                      padding: const EdgeInsets.only(top: 6.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('${summary.index}. ${summary.title}'),
-                          Text('   Gambar: ${summary.imageUrl}'),
-                          Text('   Video: ${summary.videoUrl}'),
-                        ],
-                      ),
-                    ),
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      final apiClient = context.read<ApiClient>();
+      final createdProject = await apiClient.createCreativeProject(
+        newProject,
+        token: token,
+      );
+
+      final createdItems = <PortfolioItem>[];
+      final createdProjectId = createdProject.id;
+      if (createdProjectId != null) {
+        for (final item in pendingItems) {
+          final createdItem = await apiClient.createPortfolioItem(
+            createdProjectId,
+            item,
+            token: token,
+          );
+          createdItems.add(createdItem);
+        }
+      }
+
+      if (!mounted) return;
+
+      final endedAtText =
+          createdProject.endedAt ?? 'Masih berlangsung (Present)';
+
+      await showDialog<void>(
+        context: context,
+        builder: (context) {
+          return AlertDialog(
+            title: const Text('Creative project berhasil ditambahkan!'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Nama Karya/Acara: ${createdProject.title}'),
+                  const SizedBox(height: 4),
+                  Text('Deskripsi: ${createdProject.description}'),
+                  const SizedBox(height: 4),
+                  Text('Tanggal Mulai: ${createdProject.startedAt}'),
+                  const SizedBox(height: 4),
+                  Text('Tanggal Selesai: $endedAtText'),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Item Media (${createdItems.length}):',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
-              ],
+                  if (createdItems.isEmpty)
+                    const Text('- Tidak ada item media')
+                  else
+                    ...createdItems.asMap().entries.map((entry) {
+                      final idx = entry.key + 1;
+                      final item = entry.value;
+                      final imageText = (item.imageUrl ?? '').isEmpty
+                          ? '-'
+                          : item.imageUrl!;
+                      final videoText = (item.videoEmbedUrl ?? '').isEmpty
+                          ? '-'
+                          : item.videoEmbedUrl!;
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 6.0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('$idx. ${item.title}'),
+                            Text('   Gambar: $imageText'),
+                            Text('   Video: $videoText'),
+                          ],
+                        ),
+                      );
+                    }),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-                _resetForm();
-              },
-              child: const Text('OK'),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  _resetForm();
+                },
+                child: const Text('OK'),
+              ),
+            ],
+          );
+        },
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401) {
+        await context.read<AuthState>().logout();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Sesi berakhir. Silakan login kembali.'),
             ),
-          ],
-        );
-      },
-    );
+          );
+        await ensureLoggedIn(context);
+      } else {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'Gagal menambahkan creative project (${e.statusCode})',
+              ),
+            ),
+          );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
   }
 
   InputDecoration _inputDecoration({
@@ -446,8 +525,17 @@ class _CreativeProjectFormPageState extends State<CreativeProjectFormPage> {
                       vertical: 14.0,
                     ),
                   ),
-                  onPressed: _submitForm,
-                  child: const Text('Simpan'),
+                  onPressed: _isSubmitting ? null : _submitForm,
+                  child: _isSubmitting
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Simpan'),
                 ),
               ),
             ],

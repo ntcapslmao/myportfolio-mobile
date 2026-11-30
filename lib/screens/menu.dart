@@ -29,6 +29,11 @@ class MyHomePage extends StatelessWidget {
     ),
     ItemHomepage("Tambah Pengalaman", Icons.work, const Color(0xFFC084FC)),
     ItemHomepage(
+      "Lihat Creative Project",
+      Icons.photo_library_outlined,
+      const Color(0xFF0284C7),
+    ),
+    ItemHomepage(
       "Tambah Creative Project",
       Icons.photo_library,
       const Color(0xFF0EA5E9),

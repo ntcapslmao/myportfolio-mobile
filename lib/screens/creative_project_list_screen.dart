@@ -1,0 +1,156 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:myportfolio_mobile/models/creative_project.dart';
+import 'package:myportfolio_mobile/screens/creative_project_detail_screen.dart';
+import 'package:myportfolio_mobile/services/api_client.dart';
+import 'package:myportfolio_mobile/widgets/left_drawer.dart';
+import 'package:provider/provider.dart';
+
+class CreativeProjectListScreen extends StatefulWidget {
+  const CreativeProjectListScreen({super.key});
+
+  @override
+  State<CreativeProjectListScreen> createState() =>
+      _CreativeProjectListScreenState();
+}
+
+class _CreativeProjectListScreenState extends State<CreativeProjectListScreen> {
+  late Future<List<CreativeProject>> _projectsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _projectsFuture = context.read<ApiClient>().getCreativeProjects();
+  }
+
+  Future<void> _reload() async {
+    final future = context.read<ApiClient>().getCreativeProjects();
+    setState(() {
+      _projectsFuture = future;
+    });
+    await future;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'Creative Projects',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
+        backgroundColor: const Color(0xFF0C0E1A),
+        iconTheme: const IconThemeData(color: Colors.white),
+      ),
+      drawer: const LeftDrawer(),
+      body: FutureBuilder<List<CreativeProject>>(
+        future: _projectsFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Failed to load creative projects: ${snapshot.error}',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: _reload,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          final projects = snapshot.data ?? const <CreativeProject>[];
+
+          if (projects.isEmpty) {
+            return RefreshIndicator(
+              onRefresh: _reload,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
+                      ),
+                      child: const Center(
+                        child: Text('No creative projects found.'),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            );
+          }
+
+          return RefreshIndicator(
+            onRefresh: _reload,
+            child: ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(12),
+              itemCount: projects.length,
+              itemBuilder: (context, index) {
+                final project = projects[index];
+                final period =
+                    '${project.startedAt} – ${project.endedAt ?? 'Present'}';
+                final mediaCountLabel =
+                    '${project.items.length} media ${project.items.length == 1 ? 'item' : 'items'}';
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: ListTile(
+                    title: Text(
+                      project.title,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 4),
+                        Text(
+                          '$period • $mediaCountLabel',
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.primary,
+                            fontWeight: FontWeight.w500,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          project.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) =>
+                              CreativeProjectDetailScreen(project: project),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

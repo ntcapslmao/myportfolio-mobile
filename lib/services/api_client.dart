@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:myportfolio_mobile/config.dart';
+import 'package:myportfolio_mobile/models/creative_project.dart';
 import 'package:myportfolio_mobile/models/education.dart';
 import 'package:myportfolio_mobile/models/experience.dart';
+import 'package:myportfolio_mobile/models/portfolio_item.dart';
 import 'package:myportfolio_mobile/models/project.dart';
 
 /// Exception thrown when an API request returns a non-2xx status code.
@@ -121,6 +123,71 @@ class ApiClient {
 
     final decoded = jsonDecode(response.body) as Map<String, dynamic>;
     return Experience.fromJson(decoded);
+  }
+
+  Future<List<CreativeProject>> getCreativeProjects() async {
+    final response = await _client.get(
+      _uri('/api/v1/portfolio/'),
+      headers: const {'Accept': 'application/json'},
+    );
+    _ensureSuccess(response);
+
+    final decoded = jsonDecode(response.body) as List<dynamic>;
+    return decoded
+        .map((item) => CreativeProject.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<CreativeProject> createCreativeProject(
+    CreativeProject project, {
+    required String token,
+  }) async {
+    final response = await _client.post(
+      _uri('/api/v1/portfolio/'),
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json; charset=UTF-8',
+        'Authorization': 'Token $token',
+      },
+      body: jsonEncode(project.toJson()),
+    );
+    _ensureSuccess(response);
+
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    return CreativeProject.fromJson(decoded);
+  }
+
+  Future<List<PortfolioItem>> getPortfolioItems(String projectId) async {
+    final response = await _client.get(
+      _uri('/api/v1/portfolio/$projectId/items/'),
+      headers: const {'Accept': 'application/json'},
+    );
+    _ensureSuccess(response);
+
+    final decoded = jsonDecode(response.body) as List<dynamic>;
+    return decoded
+        .map((item) => PortfolioItem.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<PortfolioItem> createPortfolioItem(
+    String projectId,
+    PortfolioItem item, {
+    required String token,
+  }) async {
+    final response = await _client.post(
+      _uri('/api/v1/portfolio/$projectId/items/'),
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json; charset=UTF-8',
+        'Authorization': 'Token $token',
+      },
+      body: jsonEncode(item.toJson()),
+    );
+    _ensureSuccess(response);
+
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    return PortfolioItem.fromJson(decoded);
   }
 
   Future<String> obtainToken(String username, String password) async {

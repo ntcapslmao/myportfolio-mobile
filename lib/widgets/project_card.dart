@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:myportfolio_mobile/screens/creative_project_form.dart';
+import 'package:myportfolio_mobile/screens/creative_project_list_screen.dart';
 import 'package:myportfolio_mobile/screens/education_form.dart';
 import 'package:myportfolio_mobile/screens/education_list_screen.dart';
 import 'package:myportfolio_mobile/screens/experience_form.dart';
@@ -114,7 +115,16 @@ class ItemCard extends StatelessWidget {
                 builder: (context) => const ExperienceFormPage(),
               ),
             );
+          } else if (item.name == "Lihat Creative Project") {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => const CreativeProjectListScreen(),
+              ),
+            );
           } else if (item.name == "Tambah Creative Project") {
+            final ok = await ensureLoggedIn(context);
+            if (!ok || !context.mounted) return;
             Navigator.push(
               context,
               MaterialPageRoute(
