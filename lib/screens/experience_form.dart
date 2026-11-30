@@ -1,5 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:myportfolio_mobile/models/experience.dart';
+import 'package:myportfolio_mobile/services/api_client.dart';
+import 'package:myportfolio_mobile/services/auth_state.dart';
+import 'package:myportfolio_mobile/widgets/auth_guard.dart';
 import 'package:myportfolio_mobile/widgets/left_drawer.dart';
+import 'package:provider/provider.dart';
 
 /// Halaman formulir untuk menambahkan pengalaman portofolio.
 class ExperienceFormPage extends StatefulWidget {
@@ -33,6 +38,7 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
   String _category = _defaultCategory;
   DateTime? _startedAt;
   DateTime? _endedAt;
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -108,58 +114,122 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
     });
   }
 
-  void _submitForm() {
+  Future<void> _submitForm() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final title = _titleController.text.trim();
-    final rawOrg = _organisationController.text.trim();
-    final organisation = rawOrg.isEmpty ? 'Personal' : rawOrg;
-    final categoryDisplay = _categoryChoices[_category] ?? _category;
-    final description = _descriptionController.text.trim();
-    final thumbnail = _thumbnailController.text.trim();
-    final startedAtText = _formatDate(_startedAt!);
-    final endedAtText = _endedAt != null
-        ? _formatDate(_endedAt!)
-        : 'Masih berlangsung (Present)';
+    final ok = await ensureLoggedIn(context);
+    if (!ok || !mounted) return;
 
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Pengalaman berhasil ditambahkan!'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Posisi/Peran: $title'),
-                const SizedBox(height: 4),
-                Text('Organisasi: $organisation'),
-                const SizedBox(height: 4),
-                Text('Kategori: $categoryDisplay'),
-                const SizedBox(height: 4),
-                Text('Deskripsi: $description'),
-                const SizedBox(height: 4),
-                Text('Thumbnail: ${thumbnail.isEmpty ? '-' : thumbnail}'),
-                const SizedBox(height: 4),
-                Text('Waktu Mulai: $startedAtText'),
-                const SizedBox(height: 4),
-                Text('Waktu Selesai: $endedAtText'),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-                _resetForm();
-              },
-              child: const Text('OK'),
-            ),
-          ],
-        );
-      },
+    final token = context.read<AuthState>().token;
+    if (token == null) return;
+
+    final rawOrg = _organisationController.text.trim();
+    final rawThumbnail = _thumbnailController.text.trim();
+
+    final newExperience = Experience(
+      title: _titleController.text.trim(),
+      organisation: rawOrg.isEmpty ? 'Personal' : rawOrg,
+      category: _category,
+      description: _descriptionController.text.trim(),
+      thumbnail: rawThumbnail.isEmpty ? null : rawThumbnail,
+      startedAt: DateTime.utc(
+        _startedAt!.year,
+        _startedAt!.month,
+        _startedAt!.day,
+      ),
+      endedAt: _endedAt != null
+          ? DateTime.utc(_endedAt!.year, _endedAt!.month, _endedAt!.day)
+          : null,
     );
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      final created = await context.read<ApiClient>().createExperience(
+        newExperience,
+        token: token,
+      );
+      if (!mounted) return;
+
+      final categoryDisplay = created.categoryDisplay.isNotEmpty
+          ? created.categoryDisplay
+          : (_categoryChoices[created.category] ?? created.category);
+      final thumbnailText = (created.thumbnail ?? '').isEmpty
+          ? '-'
+          : created.thumbnail!;
+      final endedAtText = created.endedAt != null
+          ? _formatDate(created.endedAt!)
+          : 'Masih berlangsung (Present)';
+
+      await showDialog<void>(
+        context: context,
+        builder: (context) {
+          return AlertDialog(
+            title: const Text('Pengalaman berhasil ditambahkan!'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Posisi/Peran: ${created.title}'),
+                  const SizedBox(height: 4),
+                  Text('Organisasi: ${created.organisation}'),
+                  const SizedBox(height: 4),
+                  Text('Kategori: $categoryDisplay'),
+                  const SizedBox(height: 4),
+                  Text('Deskripsi: ${created.description}'),
+                  const SizedBox(height: 4),
+                  Text('Thumbnail: $thumbnailText'),
+                  const SizedBox(height: 4),
+                  Text('Waktu Mulai: ${_formatDate(created.startedAt)}'),
+                  const SizedBox(height: 4),
+                  Text('Waktu Selesai: $endedAtText'),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  _resetForm();
+                },
+                child: const Text('OK'),
+              ),
+            ],
+          );
+        },
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401) {
+        await context.read<AuthState>().logout();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Sesi berakhir. Silakan login kembali.'),
+            ),
+          );
+        await ensureLoggedIn(context);
+      } else {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Gagal menambahkan pengalaman (${e.statusCode})'),
+            ),
+          );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
   }
 
   InputDecoration _inputDecoration({
@@ -340,8 +410,17 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                       vertical: 14.0,
                     ),
                   ),
-                  onPressed: _submitForm,
-                  child: const Text('Simpan'),
+                  onPressed: _isSubmitting ? null : _submitForm,
+                  child: _isSubmitting
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Simpan'),
                 ),
               ),
             ],
